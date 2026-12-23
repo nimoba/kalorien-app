@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getSheets, SHEET_ID } from "../../lib/sheets";
 import { loadTracking, summarizeDay, dateKeyForISO } from "../../lib/tracking";
+import { openaiChat } from "../../lib/openai";
 
 interface Kontext {
   zielKcal: number;
@@ -73,18 +74,13 @@ ${wochenplan
   : `{"vorschlaege":[{"gericht":"…","zutaten":["…"],"rezept":"…","makros":{"kcal":0,"eiweiss":0,"fett":0,"kh":0},"preis":"ca. 3.00 €","zeit":20}]}`}
 `;
 
-    const gptRes = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
-      body: JSON.stringify({
-        model: "gpt-4o",
-        temperature: 0.7,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: "Du bist ein deutscher Ernährungsberater. Antworte nur mit gültigem JSON." },
-          { role: "user", content: prompt },
-        ],
-      }),
+    const gptRes = await openaiChat({
+      temperature: 0.7,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: "Du bist ein deutscher Ernährungsberater. Antworte nur mit gültigem JSON." },
+        { role: "user", content: prompt },
+      ],
     });
 
     const json = await gptRes.json();

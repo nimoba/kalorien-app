@@ -66,7 +66,13 @@ export async function loadTracking(sheets: sheets_v4.Sheets): Promise<TrackingDa
     sheets.spreadsheets.values.get({ spreadsheetId: id, range: "Gewicht!A:E" }).catch(() => ({ data: { values: [] as string[][] } })),
   ]);
 
-  const z = zieleRes.data.values?.[0] || [];
+  return parseTracking(zieleRes.data.values, foodRes.data.values, aktRes.data.values, gewRes.data.values);
+}
+
+type Values = unknown[][] | null | undefined;
+
+export function parseTracking(zieleRows: Values, foodRows: Values, aktRows: Values, gewRows: Values): TrackingData {
+  const z = zieleRows?.[0] || [];
   const ziele: Ziele = {
     kcal: num(z[0]) || 2200,
     kh: num(z[1]) || 250,
@@ -78,7 +84,7 @@ export async function loadTracking(sheets: sheets_v4.Sheets): Promise<TrackingDa
   };
 
   const food: FoodEntry[] = [];
-  (foodRes.data.values || []).forEach((r, i) => {
+  (foodRows || []).forEach((r, i) => {
     if (i === 0) return; // header
     if (!r[0] || !parseDE(String(r[0]))) return;
     food.push({
@@ -97,7 +103,7 @@ export async function loadTracking(sheets: sheets_v4.Sheets): Promise<TrackingDa
   });
 
   const activities: ActivityEntry[] = [];
-  (aktRes.data.values || []).forEach((r, i) => {
+  (aktRows || []).forEach((r, i) => {
     if (i === 0) return;
     if (!r[0] || !parseDE(String(r[0]))) return;
     activities.push({
@@ -110,7 +116,7 @@ export async function loadTracking(sheets: sheets_v4.Sheets): Promise<TrackingDa
   });
 
   const weights: WeightEntry[] = [];
-  (gewRes.data.values || []).forEach((r, i) => {
+  (gewRows || []).forEach((r, i) => {
     if (i === 0) return;
     if (!r[0] || !parseDE(String(r[0]))) return;
     const g = num(r[1]);

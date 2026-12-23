@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getSheets, SHEET_ID } from "../../lib/sheets";
 import { todayDE, isoToDE, isValidISO, nowTimeDE } from "../../lib/date";
+import { saveFood } from "../../lib/speichern";
 
 function parseDecimal(input: unknown): number {
   if (typeof input === "string") return parseFloat(input.replace(",", "."));
@@ -18,7 +19,7 @@ function toBase100(kcal: number, eiweiss: number, fett: number, kh: number, unit
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  const { name, kcal, eiweiss, fett, kh, uhrzeit, unit, unitWeight, menge, datum, favorit } = req.body;
+  const { name, kcal, eiweiss, fett, kh, uhrzeit, unit, unitWeight, menge, datum, favorit, aufschluesselung } = req.body;
 
   const kcalVal = parseDecimal(kcal);
   const eiweissVal = parseDecimal(eiweiss);
@@ -33,22 +34,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const sheets = getSheets();
-    const isToday = !isValidISO(datum) || isoToDE(datum) === todayDE();
     const day = isValidISO(datum) ? isoToDE(datum) : todayDE();
     const time = uhrzeit || nowTimeDE();
 
-    await sheets.spreadsheets.values.append({
-      spreadsheetId: SHEET_ID(),
-      range: "Tabelle1!A:J",
-      valueInputOption: "USER_ENTERED",
-      requestBody: {
-        values: [[
-          day, time, name, kcalVal, eiweissVal, fettVal, khVal,
-          isNaN(mengeVal) ? '' : mengeVal,
-          unit || '',
-          unitWeightVal && !isNaN(unitWeightVal) ? unitWeightVal : '',
-        ]],
-      },
+    await saveFood(sheets, {
+      day, time, name, kcal: kcalVal, eiweiss: eiweissVal, fett: fettVal, kh: khVal,
+      menge: isNaN(mengeVal) ? '' : mengeVal,
+      unit: unit || '',
+      unitWeight: unitWeightVal && !isNaN(unitWeightVal) ? unitWeightVal : '',
+      aufschluesselung: typeof aufschluesselung === 'string' && aufschluesselung.length <= 20_000 ? aufschluesselung : undefined,
     });
 
     if (favorit === true) {
@@ -65,18 +59,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             values: [[String(name).toLowerCase(), base.kcal, base.eiweiss, base.fett, base.kh, unit || 'g', unitWeightVal || '']],
           },
         });
-      }
-    }
-
-    if (isToday) {
-      try {
-        await fetch(`${process.env.VERCEL_URL ? 'https://' + process.env.VERCEL_URL : 'http://localhost:3000'}/api/habits`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ foodLogged: true, weightLogged: false }),
-        });
-      } catch {
-        // optional
       }
     }
 

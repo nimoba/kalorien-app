@@ -1,4 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { openaiChat } from "../../lib/openai";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const { code } = req.query;
@@ -40,20 +41,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (fehlenMakros) {
-      const gptRes = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model: "gpt-4o",
-          temperature: 0.3,
-          messages: [
-            {
-              role: "system",
-              content: `Du bist ein Ernährungsberater. Gib nur geschätzte Nährwerte für ein bekanntes Produkt aus – **nicht pro 100g**, sondern realistisch für **eine konsumierte Portion**. Verwende dabei allgemeine Marktstandards.
-              
+      const gptRes = await openaiChat({
+        temperature: 0.3,
+        messages: [
+          {
+            role: "system",
+            content: `Du bist ein Ernährungsberater. Gib nur geschätzte Nährwerte für ein bekanntes Produkt aus – **nicht pro 100g**, sondern realistisch für **eine konsumierte Portion**. Verwende dabei allgemeine Marktstandards.
+            
 Antwort **nur** im folgenden JSON-Format:
 
 {
@@ -63,13 +57,12 @@ Antwort **nur** im folgenden JSON-Format:
   "Kohlenhydrate": ...,
   "menge": ...
 }`,
-            },
-            {
-              role: "user",
-              content: `Ich habe das Produkt „${produktname}“ gegessen. Bitte schätze Kalorien, Eiweiß, Fett, Kohlenhydrate und Menge (in g oder ml) für eine normale Portion.`,
-            },
-          ],
-        }),
+          },
+          {
+            role: "user",
+            content: `Ich habe das Produkt „${produktname}“ gegessen. Bitte schätze Kalorien, Eiweiß, Fett, Kohlenhydrate und Menge (in g oder ml) für eine normale Portion.`,
+          },
+        ],
       });
 
       const gptJson = await gptRes.json();

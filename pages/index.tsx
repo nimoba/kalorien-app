@@ -32,6 +32,7 @@ export default function Dashboard() {
 
   const [showFood, setShowFood] = useState(false);
   const [prefill, setPrefill] = useState<FoodPrefill | null>(null);
+  const [foodStart, setFoodStart] = useState<'scan' | 'foto' | null>(null);
   const [showSport, setShowSport] = useState(false);
   const [showWeight, setShowWeight] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -54,7 +55,18 @@ export default function Dashboard() {
   };
 
   const isToday = date === todayISO();
-  const openFood = (p: FoodPrefill | null = null) => { setPrefill(p); setShowFood(true); };
+  const openFood = (p: FoodPrefill | null = null) => { setFoodStart(null); setPrefill(p); setShowFood(true); };
+
+  // Links from the home screen widget: /?open=scan and /?open=foto
+  useEffect(() => {
+    if (!router.isReady) return;
+    const target = router.query.open;
+    if (target !== 'scan' && target !== 'foto') return;
+    setPrefill(null);
+    setFoodStart(target);
+    setShowFood(true);
+    router.replace('/', undefined, { shallow: true }); // so a reload does not open it again
+  }, [router]);
 
   const pickRecent = (r: RecentFood) => openFood({ ...r });
   const repeatEntry = (e: FoodEntry) => {
@@ -125,7 +137,7 @@ export default function Dashboard() {
 
       <FabMenu onFood={() => openFood(null)} onSport={() => setShowSport(true)} onWeight={() => setShowWeight(true)} />
 
-      <FoodSheet open={showFood} onClose={() => setShowFood(false)} onSaved={refreshAll} date={date} prefill={prefill} />
+      <FoodSheet open={showFood} onClose={() => setShowFood(false)} onSaved={refreshAll} date={date} prefill={prefill} start={foodStart} />
       <SportForm open={showSport} onClose={() => setShowSport(false)} onSaved={refreshAll} date={date} />
       <GewichtForm open={showWeight} onClose={() => setShowWeight(false)} onSaved={refreshAll} date={date} />
       <SettingsForm open={showSettings} onClose={() => setShowSettings(false)} onSaved={refreshAll} />

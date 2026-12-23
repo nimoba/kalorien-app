@@ -21,9 +21,11 @@ interface Props {
   onSaved: () => void;
   date: string;
   prefill?: FoodPrefill | null;
+  /** Opened through a home screen link: jump straight to the scanner or the photo button */
+  start?: 'scan' | 'foto' | null;
 }
 
-export default function FoodSheet({ open, onClose, onSaved, date, prefill }: Props) {
+export default function FoodSheet({ open, onClose, onSaved, date, prefill, start }: Props) {
   const toast = useToast();
   const n = useNutrition();
   const [saving, setSaving] = useState(false);
@@ -95,7 +97,7 @@ export default function FoodSheet({ open, onClose, onSaved, date, prefill }: Pro
           </>
         }
       >
-        <NutritionEditor state={n} onOpenFavorites={() => setShowFav(true)} onOpenKantine={() => setShowKantine(true)} onOpenRecipe={() => setShowRezept(true)} autoFocusAi={!prefill} />
+        <NutritionEditor state={n} onOpenFavorites={() => setShowFav(true)} onOpenKantine={() => setShowKantine(true)} onOpenRecipe={() => setShowRezept(true)} autoFocusAi={!prefill && !start} startScan={start === 'scan'} />
 
         <div className="grid-2" style={{ marginTop: 14 }}>
           <div className="field">

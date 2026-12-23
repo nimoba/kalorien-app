@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { google } from "googleapis";
+import { SchaetzungError, schaetzeText } from "../../lib/schaetzung";
 
 // ✅ Favoriten-Tabelle checken
 async function checkFavoritMatch(name: string) {
@@ -38,7 +39,7 @@ async function checkFavoritMatch(name: string) {
   return null;
 }
 
-// ✅ Haupt-Handler: Schätzen mit GPT oder Favorit – aber NICHT speichern
+// ✅ Haupt-Handler: Favorit oder KI-Schätzung – aber NICHT speichern
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const { text } = req.body;
   if (!text) return res.status(400).json({ error: "Kein Text erhalten" });
@@ -49,62 +50,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({ source: "favoriten", ...favorit });
   }
 
-  // GPT-Fallback
-  const openaiRes = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: "gpt-4o",
-      temperature: 0.3,
-      messages: [
-        {
-          role: "system",
-          content: `Du bist ein Ernährungsberater. Bitte gib die Kalorien und Makros **pro 100 g oder ml** zurück – unabhängig davon, wie viel der Nutzer gegessen hat.
-
-Antworte **nur** im folgenden JSON-Format:
-
-{
-  "Kalorien": ...,
-  "Eiweiß": ...,
-  "Fett": ...,
-  "Kohlenhydrate": ...,
-  "menge": ...,
-  "unit": ...,
-  "unitWeight": ...
-}
-
-- "menge": geschätzte **verzehrte Menge** in der angegebenen Einheit
-- "unit": "g", "ml", "Stück", oder "Portion"
-- "unitWeight": Gramm pro Einheit (nur bei Stück/Portion, sonst weglassen)
-
-Beispiele:
-- "2 Äpfel" → unit: "Stück", menge: 2, unitWeight: 180
-- "250ml Milch" → unit: "ml", menge: 250
-- "1 Portion Nudeln" → unit: "Portion", menge: 1, unitWeight: 300
-- "100g Reis" → unit: "g", menge: 100
-
-Die Nährwerte sind immer **pro 100 g/ml**.`,
-        },
-        { role: "user", content: text },
-      ],
-    }),
-  });
-
-  const gptJson = await openaiRes.json();
-
   try {
-    const content = gptJson.choices?.[0]?.message?.content;
-    if (!content) {
-      return res.status(500).json({ error: "Keine Antwort von GPT erhalten" });
-    }
-    const cleaned = content.replace(/```json|```/g, "").trim();
-    const werte = JSON.parse(cleaned);
-    return res.status(200).json({ source: "gpt", ...werte });
-  } catch {
-    console.error("GPT-Antwort konnte nicht geparst werden:", gptJson);
-    return res.status(500).json({ error: "GPT-Antwort konnte nicht verarbeitet werden" });
+    const s = await schaetzeText(String(text).slice(0, 1000));
+    return res.status(200).json({
+      source: "gpt",
+      Kalorien: s.pro100.kcal,
+      Eiweiß: s.pro100.eiweiss,
+      Fett: s.pro100.fett,
+      Kohlenhydrate: s.pro100.kh,
+      menge: s.menge,
+      unit: s.unit,
+      unitWeight: s.unitWeight,
+      aufschluesselung: s.aufschluesselung,
+    });
+  } catch (err) {
+    console.error("Fehler bei der KI-Schätzung:", err);
+    const known = err instanceof SchaetzungError;
+    return res.status(known ? err.status : 500).json({ error: known ? err.message : "Schätzung fehlgeschlagen" });
   }
 }
