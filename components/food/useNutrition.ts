@@ -19,6 +19,7 @@ export function useNutrition() {
   const [eiweiss, setEiweiss] = useState('');
   const [fett, setFett] = useState('');
   const [kh, setKh] = useState('');
+  const [aufschluesselung, setAufschluesselung] = useState<string>();
 
   const isWeightUnit = unit === 'g' || unit === 'ml';
   const grams = isWeightUnit ? parseNum(menge) : parseNum(menge) * parseNum(unitWeight);
@@ -50,11 +51,13 @@ export function useNutrition() {
     if (p.unit) setUnit(p.unit);
     if (p.menge !== undefined) setMenge(fmt(p.menge));
     if (p.unitWeight !== undefined) setUnitWeight(p.unitWeight ? fmt(p.unitWeight) : '');
+    setAufschluesselung(p.aufschluesselung);
   }, []);
 
   const reset = useCallback(() => {
     setName(''); setUnit('g'); setMenge('100'); setUnitWeight('');
     setKcal(''); setEiweiss(''); setFett(''); setKh('');
+    setAufschluesselung(undefined);
   }, []);
 
   const valid = name.trim().length > 0 && grams > 0 && (parseNum(kcal) > 0 || parseNum(eiweiss) > 0 || parseNum(fett) > 0 || parseNum(kh) > 0);
@@ -68,6 +71,7 @@ export function useNutrition() {
       kcal: totals.kcal, eiweiss: totals.eiweiss, fett: totals.fett, kh: totals.kh,
       unit, menge: parseNum(menge), unitWeight: isWeightUnit ? undefined : parseNum(unitWeight),
       base: { kcal: parseNum(kcal), eiweiss: parseNum(eiweiss), fett: parseNum(fett), kh: parseNum(kh) },
+      aufschluesselung,
     }),
   };
 }

@@ -64,3 +64,12 @@ export function isValidISO(s: unknown): s is string {
 export function nowTimeDE(): string {
   return new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/Berlin' });
 }
+
+/** Today as "D.M.YYYY" / "YYYY-MM-DD" and the time "HH:MM" in the given IANA time zone. */
+export function nowIn(tz: string, now = new Date()): { de: string; iso: string; time: string } {
+  return {
+    de: normalizeDE(now.toLocaleDateString('de-DE', { timeZone: tz })),
+    iso: new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now),
+    time: now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }),
+  };
+}

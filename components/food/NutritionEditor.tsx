@@ -5,6 +5,7 @@ import Icon, { IconName } from '../ui/Icon';
 import { Field, Input, Segmented, Textarea } from '../ui/Field';
 import { useToast } from '../ui/Toast';
 import BarcodeScanner from '../BarcodeScanner';
+import { toSmallJpeg } from '../../utils/image';
 import { macroColor } from '../../utils/colors';
 import type { NutritionState } from './useNutrition';
 import type { Unit } from '../../types/dashboard';
@@ -15,13 +16,14 @@ interface Props {
   onOpenKantine?: () => void;
   onOpenRecipe?: () => void;
   autoFocusAi?: boolean;
+  startScan?: boolean;
 }
 
-export default function NutritionEditor({ state, onOpenFavorites, onOpenKantine, onOpenRecipe, autoFocusAi }: Props) {
+export default function NutritionEditor({ state, onOpenFavorites, onOpenKantine, onOpenRecipe, autoFocusAi, startScan }: Props) {
   const toast = useToast();
   const [aiText, setAiText] = useState('');
   const [busy, setBusy] = useState<null | 'ai' | 'barcode' | 'photo'>(null);
-  const [scanning, setScanning] = useState(false);
+  const [scanning, setScanning] = useState(!!startScan);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const estimate = async () => {
@@ -34,6 +36,7 @@ export default function NutritionEditor({ state, onOpenFavorites, onOpenKantine,
       state.apply({
         name: aiText.trim(), kcal: Number(data.Kalorien), eiweiss: Number(data.Eiweiß), fett: Number(data.Fett), kh: Number(data.Kohlenhydrate),
         menge: data.menge ? Number(data.menge) : 100, unit: (data.unit as Unit) || 'g', unitWeight: data.unitWeight ? Number(data.unitWeight) : null,
+        aufschluesselung: data.aufschluesselung,
       });
       setAiText('');
       toast.success(data.source === 'favoriten' ? 'Aus Favoriten übernommen' : 'Geschätzt, bitte prüfen');
@@ -61,31 +64,26 @@ export default function NutritionEditor({ state, onOpenFavorites, onOpenKantine,
     setBusy(null);
   };
 
-  const onPhoto = (file: File) => {
+  const onPhoto = async (file: File) => {
     if (!file.type.startsWith('image/')) return toast.error('Bitte ein Bild wählen');
-    if (file.size > 10 * 1024 * 1024) return toast.error('Bild zu groß (max. 10 MB)');
-    const reader = new FileReader();
-    reader.onloadend = async () => {
-      const base64 = reader.result?.toString().split(',')[1];
-      if (!base64) return;
-      setBusy('photo');
-      try {
-        const res = await fetch('/api/kalorien-bild', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: base64 }) });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
-        state.apply({
-          name: data.name || 'Foto-Schätzung',
-          kcal: Number(data.kcal ?? data.Kalorien ?? 0), eiweiss: Number(data.eiweiss ?? data.Eiweiß ?? 0),
-          fett: Number(data.fett ?? data.Fett ?? 0), kh: Number(data.kh ?? data.Kohlenhydrate ?? 0),
-          menge: data.menge ? Number(data.menge) : 100, unit: 'g', unitWeight: null,
-        });
-        toast.success('Foto analysiert, bitte prüfen');
-      } catch {
-        toast.error('Foto konnte nicht analysiert werden');
-      }
-      setBusy(null);
-    };
-    reader.readAsDataURL(file);
+    setBusy('photo');
+    try {
+      const image = await toSmallJpeg(file);
+      const res = await fetch('/api/kalorien-bild', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image }) })
+        .catch(() => { throw new Error('Keine Verbindung, bitte nochmal versuchen'); });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Foto konnte nicht analysiert werden (Fehler ${res.status})`);
+      state.apply({
+        name: data.name || 'Foto-Schätzung',
+        kcal: Number(data.kcal), eiweiss: Number(data.eiweiss), fett: Number(data.fett), kh: Number(data.kh),
+        menge: data.menge ? Number(data.menge) : 100, unit: 'g', unitWeight: null,
+        aufschluesselung: data.aufschluesselung,
+      });
+      toast.success('Foto analysiert, bitte prüfen');
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : 'Foto konnte nicht analysiert werden');
+    }
+    setBusy(null);
   };
 
   const sources: { label: string; icon: IconName; onClick: () => void; show: boolean }[] = [

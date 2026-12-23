@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getSheets, SHEET_ID } from "../../lib/sheets";
+import { getSheets } from "../../lib/sheets";
+import { saveSport } from "../../lib/speichern";
 import { todayDE, isoToDE, isValidISO, nowTimeDE } from "../../lib/date";
 
 function parseDecimal(input: unknown): number {
@@ -20,12 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const day = isValidISO(datum) ? isoToDE(datum) : todayDE();
     const uhr = uhrzeit || nowTimeDE();
 
-    await sheets.spreadsheets.values.append({
-      spreadsheetId: SHEET_ID(),
-      range: "Aktivitäten!A:D",
-      valueInputOption: "USER_ENTERED",
-      requestBody: { values: [[day, beschreibung, kcalVal, uhr]] },
-    });
+    await saveSport(sheets, { day, time: uhr, name: beschreibung, kcal: kcalVal });
 
     res.status(200).json({ success: true });
   } catch (err) {

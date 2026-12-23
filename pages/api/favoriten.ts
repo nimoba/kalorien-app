@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getSheets, SHEET_ID, deleteRow, num } from "../../lib/sheets";
-import type { FavoritItem } from "../../types/favorit";
+import { parseFavoriten } from "../../lib/favoriten";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === 'GET') return list(res);
@@ -14,17 +14,7 @@ async function list(res: NextApiResponse) {
     const sheets = getSheets(true);
     const r = await sheets.spreadsheets.values.get({ spreadsheetId: SHEET_ID(), range: "Favoriten!A2:G" });
     const rows = r.data.values || [];
-    const favoriten: FavoritItem[] = rows
-      .filter((row) => row[0] && row[1])
-      .map((row) => ({
-        name: String(row[0]),
-        kcal: num(row[1]),
-        eiweiss: num(row[2]),
-        fett: num(row[3]),
-        kh: num(row[4]),
-        unit: (row[5] as FavoritItem['unit']) || 'g',
-        unitWeight: row[6] ? num(row[6]) : undefined,
-      }))
+    const favoriten = parseFavoriten(rows)
       .sort((a, b) => a.name.localeCompare(b.name, 'de'));
     res.status(200).json(favoriten);
   } catch (err) {

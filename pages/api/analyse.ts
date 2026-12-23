@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { google } from "googleapis";
+import { openaiChat } from "../../lib/openai";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -69,20 +70,12 @@ Gewicht (Datum + kg):
 ${gewichtText}
 `;
 
-    const gptRes = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "gpt-4o",
-        messages: [
-          { role: "system", content: "Du bist ein einfühlsamer, analytischer Ernährungscoach." },
-          { role: "user", content: prompt },
-        ],
-        temperature: 0.7,
-      }),
+    const gptRes = await openaiChat({
+      messages: [
+        { role: "system", content: "Du bist ein einfühlsamer, analytischer Ernährungscoach." },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.7,
     });
 
     const result = await gptRes.json();

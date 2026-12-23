@@ -1,4 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { openaiChat } from "../../../lib/openai";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -14,22 +15,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   } = req.body;
 
   try {
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "gpt-3.5-turbo",
-        messages: [
-          {
-            role: "system",
-            content: "Du bist ein Finanzberater, der personalisierte Finanzanalysen erstellt. Antworte auf Deutsch und gib konkrete, umsetzbare Tipps."
-          },
-          {
-            role: "user",
-            content: `Analysiere bitte meine Finanzdaten und gib mir Tipps zur Verbesserung:
+    const response = await openaiChat({
+      messages: [
+        {
+          role: "system",
+          content: "Du bist ein Finanzberater, der personalisierte Finanzanalysen erstellt. Antworte auf Deutsch und gib konkrete, umsetzbare Tipps."
+        },
+        {
+          role: "user",
+          content: `Analysiere bitte meine Finanzdaten und gib mir Tipps zur Verbesserung:
 
 Ausgaben nach Kategorien:
 ${Object.entries(categoryExpenses).map(([cat, amount]) => `- ${cat}: ${amount.toFixed(2)}€`).join('\n')}
@@ -44,11 +38,10 @@ Größte Ausgaben:
 ${topExpenses.slice(0, 5).map(e => `- ${e.description}: ${e.amount.toFixed(2)}€`).join('\n')}
 
 Bitte analysiere diese Daten und gib mir konkrete Empfehlungen zur Optimierung meiner Finanzen. Halte die Antwort prägnant (max. 200 Wörter).`
-          }
-        ],
-        max_tokens: 400,
-        temperature: 0.7,
-      }),
+        }
+      ],
+      max_tokens: 400,
+      temperature: 0.7,
     });
 
     if (!response.ok) {

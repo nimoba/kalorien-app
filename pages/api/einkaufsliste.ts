@@ -1,5 +1,6 @@
 // pages/api/einkaufsliste.ts
 import type { NextApiRequest, NextApiResponse } from "next";
+import { openaiChat } from "../../lib/openai";
 
 export interface EinkaufsItem {
   name: string;
@@ -78,26 +79,18 @@ Antworte **ausschließlich** im folgenden JSON-Format:
 Gib nur den JSON zurück, keine anderen Texte.
 `;
 
-    const gptRes = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: "gpt-4o",
-        temperature: 0.6,
-        messages: [
-          {
-            role: "system",
-            content: "Du bist ein Einkaufsexperte mit Kenntnissen über deutsche Supermärkte, Preise und optimale Mengen für Haushalte."
-          },
-          {
-            role: "user",
-            content: prompt
-          }
-        ],
-      }),
+    const gptRes = await openaiChat({
+      temperature: 0.6,
+      messages: [
+        {
+          role: "system",
+          content: "Du bist ein Einkaufsexperte mit Kenntnissen über deutsche Supermärkte, Preise und optimale Mengen für Haushalte."
+        },
+        {
+          role: "user",
+          content: prompt
+        }
+      ],
     });
 
     const gptJson = await gptRes.json();

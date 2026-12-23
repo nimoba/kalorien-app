@@ -43,6 +43,8 @@ export interface FoodPrefill {
   menge: number;
   unit: Unit;
   unitWeight?: number | null;
+  /** Internal breakdown of an AI estimate, stored in the sheet but never shown */
+  aufschluesselung?: string;
 }
 
 export interface DashboardData {
