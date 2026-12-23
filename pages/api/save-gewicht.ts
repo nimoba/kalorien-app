@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getSheets, SHEET_ID } from "../../lib/sheets";
 import { todayDE, isoToDE, isValidISO, normalizeDE } from "../../lib/date";
+import { markHabitToday } from "../../lib/habits";
 
 function parseDecimal(input: unknown): string {
   if (typeof input === "string") return input.replace(",", ".");
@@ -47,15 +48,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (day === todayDE()) {
-      try {
-        await fetch(`${process.env.VERCEL_URL ? 'https://' + process.env.VERCEL_URL : 'http://localhost:3000'}/api/habits`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ foodLogged: false, weightLogged: true }),
-        });
-      } catch {
-        // optional
-      }
+      await markHabitToday(false, true);
     }
 
     res.status(200).json({ success: true, replaced: existingIdx >= 0 });

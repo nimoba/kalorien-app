@@ -5,14 +5,7 @@ import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { ToastProvider } from "../components/ui/Toast";
 import Icon from "../components/ui/Icon";
-
-const COOKIE_NAME = "app_access_token";
-
-function setCookie(name: string, value: string, days: number) {
-  const expires = new Date();
-  expires.setTime(expires.getTime() + days * 24 * 60 * 60 * 1000);
-  document.cookie = `${name}=${value};expires=${expires.toUTCString()};path=/;SameSite=Lax`;
-}
+import { UI_COOKIE } from "../lib/session";
 
 function getCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
@@ -28,7 +21,7 @@ export default function App({ Component, pageProps }: AppProps) {
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    if (getCookie(COOKIE_NAME) === "authenticated") setIsAuthenticated(true);
+    if (getCookie(UI_COOKIE) === "1") setIsAuthenticated(true);
     setLoading(false);
   }, []);
 
@@ -44,7 +37,7 @@ export default function App({ Component, pageProps }: AppProps) {
       });
       const data = await response.json();
       if (data.success) {
-        setCookie(COOKIE_NAME, "authenticated", 30);
+        // /api/auth has set the session cookies
         setIsAuthenticated(true);
       } else {
         setError(true);
