@@ -10,6 +10,8 @@ export interface Fake {
   ai: { requests: Record<string, any>[]; reply: (body: any) => { status?: number; content?: unknown; error?: unknown } };
   /** Menu JSON in Firestore format, or null for "no menu this week". */
   menu: unknown;
+  /** Google Drive: photos in the folder "Fortschrittsbilder" */
+  drive: { id: string; name: string; createdTime: string; data: Buffer }[];
   close: () => void;
 }
 
@@ -19,7 +21,7 @@ export async function startFake(sheets: Record<string, Rows>): Promise<Fake> {
   const columns: Record<string, number> = {};
   const cols = (t: string) => (columns[t] ??= GRID_COLUMNS);
   const gids = () => Object.keys(sheets);
-  const fake: Fake = { port: 0, sheets, ai: { requests: [], reply: () => ({ status: 500, error: {} }) }, menu: null, close: () => server.close() };
+  const fake: Fake = { port: 0, sheets, ai: { requests: [], reply: () => ({ status: 500, error: {} }) }, menu: null, drive: [], close: () => server.close() };
 
   const parse = (a1: string) => {
     const [title, range = "A:ZZ"] = a1.replace(/'/g, "").split("!");
@@ -47,8 +49,9 @@ export async function startFake(sheets: Record<string, Rows>): Promise<Fake> {
   };
 
   const server = http.createServer(async (req, res) => {
-    let text = "";
-    for await (const c of req) text += c;
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = Buffer.concat(chunks), text = body.toString();
     const host = String(req.headers["x-real-host"]);
     const url = new URL(req.url!, "http://x");
     const send = (status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
@@ -63,6 +66,24 @@ export async function startFake(sheets: Record<string, Rows>): Promise<Fake> {
       const r = fake.ai.reply(body);
       if (r.status && r.status !== 200) return send(r.status, { error: r.error });
       return send(200, { choices: [{ finish_reason: "stop", message: { content: typeof r.content === "string" ? r.content : JSON.stringify(r.content) } }] });
+    }
+    if (url.pathname.startsWith("/upload/drive/v3/files")) {
+      const name = /"name":"([^"]+)"/.exec(text)![1];
+      const start = body.indexOf(Buffer.from([0xff, 0xd8, 0xff]));
+      const id = `upload-${fake.drive.length}-xxxxxxxx`;
+      fake.drive.push({ id, name, createdTime: new Date().toISOString(), data: body.subarray(start, body.lastIndexOf("\r\n--")) });
+      return send(200, { id, name });
+    }
+    if (url.pathname === "/drive/v3/files") {
+      if (url.searchParams.get("q")!.includes("folder")) return send(200, { files: [{ id: "ordner", name: "Fortschrittsbilder" }] });
+      const from = Number(url.searchParams.get("pageToken") || 0), to = from + Number(url.searchParams.get("pageSize"));
+      return send(200, { files: fake.drive.slice(from, to).map(({ id, name, createdTime }) => ({ id, name, createdTime })), nextPageToken: to < fake.drive.length ? String(to) : undefined });
+    }
+    if (url.pathname.startsWith("/drive/v3/files/")) {
+      const f = fake.drive.find((d) => d.id === url.pathname.split("/")[4]);
+      if (!f) return send(404, { error: { code: 404 } });
+      res.writeHead(200, { "content-type": "image/jpeg" });
+      return res.end(f.data);
     }
     if (host !== "sheets.googleapis.com") return send(599, { error: { message: `unerwarteter Host ${host}` } });
 

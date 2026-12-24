@@ -3,6 +3,9 @@ import { google } from "googleapis";
 import { Readable } from "stream";
 import { getAuthenticatedClient, handleAuthError } from "../../utils/google-oauth";
 
+// Next only accepts 1 MB by default, too little for good front cameras
+export const config = { api: { bodyParser: { sizeLimit: "4mb" } } };
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });

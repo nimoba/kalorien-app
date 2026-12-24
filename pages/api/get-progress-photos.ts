@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { google } from "googleapis";
+import { google, type drive_v3 } from "googleapis";
 import { getAuthenticatedClient, handleAuthError } from "../../utils/google-oauth";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -31,54 +31,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const folderId = folderResponse.data.files[0].id;
 
-    // Get all photos from the folder
-    const photosResponse = await drive.files.list({
-      q: `'${folderId}' in parents and (mimeType contains 'image/') and trashed=false`,
-      fields: 'files(id, name, createdTime, webContentLink, thumbnailLink)',
-      orderBy: 'createdTime desc',
-      pageSize: 100
-    });
-
-    if (!photosResponse.data.files) {
-      return res.status(200).json({ photos: [] });
-    }
-
-    // Process photos and extract metadata from filename
-    const photos = await Promise.all(photosResponse.data.files.map(async (file) => {
-      try {
-        // Parse pose from filename (e.g., "31-12-2024_23-59-59_vorn.jpg")
-        const match = file.name?.match(/_(\w+)\.(jpg|jpeg|png)$/);
-        const pose = match ? match[1] : 'unknown';
-        
-        // Get the actual image data
-        const response = await drive.files.get({
-          fileId: file.id!,
-          alt: 'media'
-        }, {
-          responseType: 'arraybuffer'
-        });
-
-        const base64 = Buffer.from(response.data as ArrayBuffer).toString('base64');
-        const mimeType = response.headers['content-type'] || 'image/jpeg';
-        const dataUrl = `data:${mimeType};base64,${base64}`;
-
-        return {
-          id: file.id,
-          pose: pose as 'vorn' | 'seite' | 'hinten',
-          dataUrl,
-          timestamp: file.createdTime,
-          name: file.name
-        };
-      } catch (error) {
-        console.error(`Error processing file ${file.name}:`, error);
-        return null;
+    // Only the list. The browser loads each picture on its own through /api/progress-photo
+    const photos: { id: string; pose: string; timestamp: string; name: string }[] = [];
+    let pageToken: string | undefined;
+    do {
+      const { data }: { data: drive_v3.Schema$FileList } = await drive.files.list({
+        q: `'${folderId}' in parents and (mimeType contains 'image/') and trashed=false`,
+        fields: 'nextPageToken, files(id, name, createdTime)',
+        orderBy: 'createdTime desc',
+        pageSize: 100,
+        pageToken,
+      });
+      for (const file of data.files ?? []) {
+        if (!file.id || !file.createdTime) continue;
+        // Pose from the file name, e.g. "31-12-2024_23-59-59_vorn.jpg"
+        const pose = file.name?.match(/_([a-z]+)\.(jpg|jpeg|png)$/i)?.[1] ?? 'unknown';
+        photos.push({ id: file.id, pose, timestamp: file.createdTime, name: file.name ?? '' });
       }
-    }));
+      pageToken = data.nextPageToken ?? undefined;
+    } while (pageToken);
 
-    // Filter out any failed downloads
-    const validPhotos = photos.filter(photo => photo !== null);
-
-    res.status(200).json({ photos: validPhotos });
+    res.status(200).json({ photos });
   } catch (error) {
     console.error('Error fetching photos from Google Drive:', error);
     
