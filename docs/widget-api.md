@@ -9,7 +9,7 @@ Die Beispiele stammen aus dem Testlauf mit Testdaten.
 
 | Link | Wirkung |
 |---|---|
-| `https://kalorien-app.vercel.app/?open=scan` | Öffnet „Essen eintragen“ mit laufendem Barcode-Scanner. Vor der ersten Kamerafreigabe ist ein Tap nötig. |
+| `https://kalorien-app.vercel.app/?open=scan` | Öffnet „Essen eintragen“ mit laufendem Barcode-Scanner. Beim ersten Mal fragt der Browser nach der Kamerafreigabe. |
 | `https://kalorien-app.vercel.app/?open=foto` | Öffnet „Essen eintragen“, dort auf „Foto“ tippen. |
 
 ## GET /api/widget/today?tz=Europe/Berlin
