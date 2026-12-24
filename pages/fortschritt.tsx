@@ -8,13 +8,16 @@ import Icon from '../components/ui/Icon';
 import Button from '../components/ui/Button';
 import { Segmented } from '../components/ui/Field';
 import { useToast } from '../components/ui/Toast';
-
-type PoseType = 'vorn' | 'seite' | 'hinten';
+import AlignedPhoto from '../components/fotos/AlignedPhoto';
+import { useAusrichtung } from '../components/fotos/useAusrichtung';
+import { useAutoAufnahme } from '../components/fotos/useAutoAufnahme';
+import type { PoseType } from '../lib/pose';
 
 interface CapturedPhoto {
   id: string;
   pose: PoseType;
-  dataUrl: string;
+  /** Address of the picture: from Drive or, right after taking it, as data URL */
+  src: string;
   timestamp: Date;
 }
 
@@ -42,6 +45,8 @@ export default function FortschrittsFotosSeite() {
   const [selectedPoseFilter, setSelectedPoseFilter] = useState<PoseType | 'all'>('all');
   const [selectingPhotoFor, setSelectingPhotoFor] = useState<0 | 1 | null>(null);
   const [videoRotation, setVideoRotation] = useState(0);
+  const [ausrichten, setAusrichten] = useState(true);
+  const { lagen, offen } = useAusrichtung(capturedPhotos, ausrichten && currentMode === 'gallery' && !photosLoading);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -107,11 +112,12 @@ export default function FortschrittsFotosSeite() {
         const drivePhotos = data.photos.map((photo: {
           id: string;
           pose: PoseType;
-          dataUrl: string;
           timestamp: string;
           name?: string;
         }) => ({
-          ...photo,
+          id: photo.id,
+          pose: photo.pose,
+          src: `/api/progress-photo?id=${encodeURIComponent(photo.id)}`,
           timestamp: new Date(photo.timestamp)
         }));
         
@@ -132,78 +138,67 @@ export default function FortschrittsFotosSeite() {
   };
 
 
-  // Foto aufnehmen
-  const capturePhoto = useCallback(async () => {
-    if (!videoRef.current || !canvasRef.current) return;
-
+  /** Takes the photo at once and uploads it. Resolves to true when it is saved in Google Drive. */
+  const takePhoto = useCallback(async (pose: PoseType): Promise<boolean> => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas?.getContext('2d');
+    if (!video || !canvas || !ctx) return false;
 
-    if (!ctx) return;
-
-    // Canvas-Größe an Video anpassen
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
-
-    // Video-Frame auf Canvas zeichnen
     ctx.drawImage(video, 0, 0);
-
-    // Zu Base64 konvertieren
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+    const src = canvas.toDataURL('image/jpeg', 0.8);
     const timestamp = new Date();
+    const localId = `lokal-${pose}-${timestamp.getTime()}`;
+    setCapturedPhotos(prev => [...prev, { id: localId, pose, src, timestamp }]);
 
-    // Foto lokal speichern (für sofortige Anzeige)
-    const newPhoto: CapturedPhoto = {
-      id: Date.now().toString(),
-      pose: selectedPose,
-      dataUrl,
-      timestamp
-    };
-
-    setCapturedPhotos(prev => [...prev, newPhoto]);
-    
-    // Erfolgs-Feedback
-    setIsCapturing(false);
-    
-    // Upload zu Google Drive via OAuth
     try {
-      setIsCapturing(true); // Zeige Upload-Status
-      
       const response = await fetch('/api/upload-progress-photo-oauth', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          photoData: dataUrl,
-          pose: selectedPose,
-          timestamp: timestamp.toISOString(),
-        }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ photoData: src, pose, timestamp: timestamp.toISOString() }),
       });
-
-      const result = await response.json();
-      
+      const result = await response.json().catch(() => ({}));
       if (response.ok) {
-        toast.success(`${selectedPose}-Foto in Google Drive gespeichert`);
+        // Same id as in Drive, so the photo does not show up twice in the gallery
+        setCapturedPhotos(prev => prev.some(p => p.id === result.fileId)
+          ? prev.filter(p => p.id !== localId)
+          : prev.map(p => (p.id === localId ? { ...p, id: result.fileId } : p)));
+        return true;
+      }
+      console.error('Upload-Fehler:', result);
+      if (response.status === 401 || result.requiresAuth) {
+        toast.error('Google Login abgelaufen, bitte neu anmelden');
+        setIsAuthenticated(false);
       } else {
-        console.error('Upload-Fehler:', result);
-        if (response.status === 401 || result.requiresAuth) {
-          toast.error('Google Login abgelaufen, bitte neu anmelden');
-          setIsAuthenticated(false);
-          // Clear the authentication status to force re-login
-          await checkAuthStatus();
-        } else {
-          toast.error(`Upload fehlgeschlagen: ${result.error || result.details || 'Unbekannter Fehler'}`);
-        }
+        toast.error(`Upload fehlgeschlagen: ${result.error || result.details || 'Unbekannter Fehler'}`);
       }
     } catch (uploadError) {
       console.error('Upload-Fehler:', uploadError);
       toast.error('Upload zu Google Drive fehlgeschlagen');
-    } finally {
-      setIsCapturing(false);
     }
-  }, [selectedPose, toast]);
+    return false;
+  }, [toast]);
+
+  const capturePhoto = useCallback(async () => {
+    setIsCapturing(true);
+    if (await takePhoto(selectedPose)) toast.success(`${selectedPose}-Foto in Google Drive gespeichert`);
+    setIsCapturing(false);
+  }, [selectedPose, takePhoto, toast]);
+
+  const auto = useAutoAufnahme({
+    video: videoRef,
+    setPose: setSelectedPose,
+    aufnehmen: takePhoto,
+    fertig: (ok, gesamt) => {
+      if (ok === gesamt) toast.success(`Alle ${gesamt} Fotos in Google Drive gespeichert`);
+      setCurrentMode('gallery');
+    },
+    fehler: (text) => toast.error(text),
+  });
+  const stopAuto = auto.stop;
+  useEffect(() => { if (currentMode !== 'camera') stopAuto(); }, [currentMode, stopAuto]);
 
   // Countdown für Timer-Aufnahme
   const startCountdown = () => {
@@ -256,6 +251,8 @@ export default function FortschrittsFotosSeite() {
   // Kamera starten wenn Camera-Mode aktiviert
   useEffect(() => {
     let mounted = true;
+    let active: MediaStream | null = null;
+    const videoElement = videoRef.current;
     
     const initCamera = async () => {
       if (currentMode === 'camera' && isAuthenticated && !authLoading && mounted) {
@@ -272,6 +269,7 @@ export default function FortschrittsFotosSeite() {
           });
           
           if (mounted) {
+            active = mediaStream;
             setStream(mediaStream);
             
             // Wait for video element to be ready
@@ -337,17 +335,11 @@ export default function FortschrittsFotosSeite() {
     // Cleanup when switching away from camera or unmounting
     return () => {
       mounted = false;
-      if (stream) {
-        console.log('🧹 Cleaning up camera stream');
-        stream.getTracks().forEach(track => track.stop());
-        setStream(null);
-      }
-      if (videoRef.current) {
-        videoRef.current.srcObject = null;
-      }
+      active?.getTracks().forEach(track => track.stop());
+      setStream(null);
+      if (videoElement) videoElement.srcObject = null;
     };
-  }, [currentMode, isAuthenticated, authLoading]); // stream removed from dependencies to prevent flickering
-
+  }, [currentMode, isAuthenticated, authLoading]);
 
   const PoseOverlay = ({ pose, opacity }: { pose: PoseType; opacity: number }) => {
     const poseImage = pose === 'vorn' ? '/images/pose-vorn.png' : pose === 'seite' ? '/images/pose-seite.png' : '/images/pose-hinten.png';
@@ -377,11 +369,11 @@ export default function FortschrittsFotosSeite() {
     .slice()
     .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
   const poseLabel = (p: PoseType | 'all') => (p === 'all' ? 'Alle' : p === 'vorn' ? 'Vorne' : p === 'seite' ? 'Seite' : 'Hinten');
-  const cameraDisabled = !stream || countdown !== null || cameraError !== null || isCapturing;
+  const cameraDisabled = !stream || countdown !== null || cameraError !== null || isCapturing || auto.hinweis !== null;
 
   const PhotoTile = ({ photo, onClick, height = 160 }: { photo: CapturedPhoto; onClick?: () => void; height?: number }) => (
     <button onClick={onClick} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden', padding: 0, cursor: onClick ? 'pointer' : 'default', textAlign: 'left' }}>
-      <img src={photo.dataUrl} alt={`${photo.pose} vom ${photo.timestamp.toLocaleDateString('de-DE')}`} style={{ width: '100%', height, objectFit: 'cover', display: 'block' }} />
+      <AlignedPhoto src={photo.src} alt={`${photo.pose} vom ${photo.timestamp.toLocaleDateString('de-DE')}`} lage={lagen[photo.id]} style={{ width: '100%', height }} />
       <div style={{ padding: '6px 8px' }} className="row-between">
         <span className="tiny" style={{ color: 'var(--accent)', fontWeight: 600 }}>{poseLabel(photo.pose)}</span>
         <span className="tiny faint">{photo.timestamp.toLocaleDateString('de-DE')}</span>
@@ -463,6 +455,9 @@ export default function FortschrittsFotosSeite() {
                   <PoseOverlay pose={selectedPose} opacity={overlayOpacity} />
                 </>
               )}
+              {auto.hinweis !== null && (
+                <div style={{ position: 'absolute', left: 12, right: 12, top: 12, zIndex: 20, padding: '12px 14px', borderRadius: 12, background: 'rgba(0,0,0,0.7)', color: auto.hinweis === 'Stillhalten' ? 'var(--accent)' : '#fff', fontSize: 22, fontWeight: 700, textAlign: 'center' }}>{auto.hinweis}</div>
+              )}
               <AnimatePresence>
                 {countdown !== null && (
                   <motion.div
@@ -483,9 +478,12 @@ export default function FortschrittsFotosSeite() {
               )}
             </div>
 
+            {auto.hinweis === null
+              ? <Button size="lg" variant="primary" block icon="sparkles" onClick={auto.start} disabled={cameraDisabled}>Alle 3 automatisch</Button>
+              : <Button size="lg" block icon="x" onClick={auto.stop}>Abbrechen</Button>}
             <div className="grid-2">
               <Button size="lg" icon="clock" onClick={startCountdown} disabled={cameraDisabled}>Timer 10 s</Button>
-              <Button size="lg" variant="primary" icon="camera" onClick={capturePhoto} disabled={cameraDisabled}>Aufnehmen</Button>
+              <Button size="lg" icon="camera" onClick={capturePhoto} disabled={cameraDisabled}>Aufnehmen</Button>
             </div>
             <canvas ref={canvasRef} style={{ display: 'none' }} />
           </>
@@ -506,7 +504,9 @@ export default function FortschrittsFotosSeite() {
                 {([['grid', 'Übersicht', 'grid'], ['compare', 'Vergleich', 'columns'], ['timeline', 'Timeline', 'history'], ['flipbook', 'Animation', 'film']] as const).map(([v, label, icon]) => (
                   <button key={v} className={`chip ${galleryView === v ? 'active' : ''}`} onClick={() => setGalleryView(v)}><Icon name={icon} size={14} /> {label}</button>
                 ))}
+                <button className={`chip ${ausrichten ? 'active' : ''}`} onClick={() => setAusrichten(!ausrichten)}><Icon name="target" size={14} /> Ausrichten</button>
               </div>
+              {offen > 0 && <div className="tiny faint row" style={{ gap: 8 }}><span className="spinner" style={{ width: 12, height: 12 }} /> Fotos werden ausgerichtet, noch {offen}</div>}
 
               {(galleryView === 'timeline' || galleryView === 'flipbook') && (
                 <Segmented value={selectedPoseFilter} onChange={setSelectedPoseFilter} options={[{ value: 'all', label: 'Alle' }, { value: 'vorn', label: 'Vorne' }, { value: 'seite', label: 'Seite' }, { value: 'hinten', label: 'Hinten' }]} />
@@ -530,7 +530,7 @@ export default function FortschrittsFotosSeite() {
                           <div className="tiny faint" style={{ textAlign: 'center', marginBottom: 8 }}>{index === 0 ? 'Vorher' : 'Nachher'}</div>
                           {photo ? (
                             <>
-                              <img src={photo.dataUrl} alt={photo.pose} onClick={() => setSelectingPhotoFor(index as 0 | 1)} style={{ width: '100%', aspectRatio: '9/16', objectFit: 'cover', borderRadius: 8, cursor: 'pointer', display: 'block' }} />
+                              <AlignedPhoto key={photo.id} src={photo.src} alt={photo.pose} lage={lagen[photo.id]} onClick={() => setSelectingPhotoFor(index as 0 | 1)} style={{ width: '100%', aspectRatio: '9/16', borderRadius: 8, cursor: 'pointer' }} />
                               <div className="tiny faint" style={{ textAlign: 'center', marginTop: 6 }}>{poseLabel(photo.pose)} · {photo.timestamp.toLocaleDateString('de-DE')}</div>
                               <Button size="sm" variant="ghost" block style={{ marginTop: 6 }} onClick={() => { const c: [CapturedPhoto | null, CapturedPhoto | null] = [...comparePhotos]; c[index] = null; setComparePhotos(c); }}>Entfernen</Button>
                             </>
@@ -569,7 +569,7 @@ export default function FortschrittsFotosSeite() {
                     {filteredPhotos.map((photo) => (
                       <div key={photo.id} style={{ flexShrink: 0, width: 150, textAlign: 'center' }}>
                         <div className="tiny faint" style={{ marginBottom: 6 }}>{photo.timestamp.toLocaleDateString('de-DE')}</div>
-                        <img src={photo.dataUrl} alt={photo.pose} style={{ width: 150, height: 267, objectFit: 'cover', borderRadius: 10, border: '1px solid var(--border)', display: 'block' }} />
+                        <AlignedPhoto src={photo.src} alt={photo.pose} lage={lagen[photo.id]} style={{ width: 150, height: 267, borderRadius: 10, border: '1px solid var(--border)' }} />
                         <div className="tiny" style={{ color: 'var(--accent)', marginTop: 6 }}>{poseLabel(photo.pose)}</div>
                       </div>
                     ))}
@@ -580,7 +580,12 @@ export default function FortschrittsFotosSeite() {
               {galleryView === 'flipbook' && filteredPhotos.length > 0 && (
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
                   <div style={{ width: '100%', maxWidth: 300, borderRadius: 12, overflow: 'hidden', border: '1px solid var(--border)', background: '#000' }}>
-                    {(() => { const cur = filteredPhotos[flipbookIndex % filteredPhotos.length]; return cur ? <img src={cur.dataUrl} alt={cur.pose} style={{ width: '100%', aspectRatio: '9/16', objectFit: 'cover', display: 'block' }} /> : null; })()}
+                    <div style={{ position: 'relative', width: '100%', aspectRatio: '9/16' }}>
+                      {/* The next photo is already loaded underneath, so the animation does not flicker */}
+                      {[...new Set([flipbookIndex, flipbookIndex + 1].map((i) => filteredPhotos[i % filteredPhotos.length]))].map((photo, i) => (
+                        <AlignedPhoto key={photo.id} src={photo.src} alt={photo.pose} lage={lagen[photo.id]} style={{ position: 'absolute', inset: 0, zIndex: i === 0 ? 1 : 0 }} />
+                      ))}
+                    </div>
                   </div>
                   <div className="tiny faint">{(() => { const cur = filteredPhotos[flipbookIndex % filteredPhotos.length]; return cur ? `${poseLabel(cur.pose)} · ${cur.timestamp.toLocaleDateString('de-DE')}` : ''; })()}</div>
                   <Button variant={isFlipbookPlaying ? 'secondary' : 'primary'} icon={isFlipbookPlaying ? 'pause' : 'play'} onClick={() => setIsFlipbookPlaying(!isFlipbookPlaying)}>{isFlipbookPlaying ? 'Pause' : 'Abspielen'}</Button>
